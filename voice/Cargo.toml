@@ -1,0 +1,17 @@
+[package]
+name = "voxcad-voice"
+version = "0.1.0"
+edition = "2021"
+description = "Talk to your AI agent: push-to-talk speech input for terminal apps like Claude Code, transcribed locally with Whisper."
+license = "Apache-2.0"
+repository = "https://github.com/sudo-KNO3/voxcad"
+
+[dependencies]
+anyhow = "1"
+crossterm = "0.29"
+portable-pty = "0.9"
+signal-hook = "0.4"
+whisper-rs = "0.16"
+
+[profile.release]
+lto = "thin"

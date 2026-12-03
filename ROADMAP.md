@@ -9,6 +9,10 @@ projects wherever possible.
 - Headless 4-view renders the agent can look at
 - Live three.js viewer in the browser
 
+## ✅ Early from Milestone 4: Voice input (v0.2)
+- `voxcad-voice` (Rust, whisper-rs): push-to-talk for Claude Code or any terminal app
+- Local transcription, works on Wayland, no audio library needed
+
 ## Milestone 2: Stronger self-checking
 - Wall-thickness and minimum-feature checks (for 3D printing and machining)
 - Interference checks between parts
@@ -22,7 +26,7 @@ projects wherever possible.
 
 ## Milestone 4: Standalone app
 - Chat panel plus 3D view in one window, with no separate agent needed
-- Voice input with whisper.cpp, running locally
+- Voice built in (reusing the `voxcad-voice` Rust code), plus hands-free voice activity detection
 - Desktop shell in **Rust (Tauri)**, with voice in Rust via whisper-rs
 - Swappable models: Claude, or local models through Ollama for offline use
 

@@ -68,6 +68,31 @@ Models are stored in `~/voxcad/models/<name>/` (set `VOXCAD_HOME` to change this
 Each folder holds the script, its history, and the latest STEP, STL and GLB. The
 viewer runs at `http://127.0.0.1:8765/` (set `VOXCAD_PORT` to change it).
 
+### Talk instead of typing: `voxcad-voice`
+
+`voice/` holds a small Rust program that adds push-to-talk to Claude Code, or to
+any terminal app. Speech is transcribed **locally** with
+[Whisper](https://github.com/ggml-org/whisper.cpp); no audio leaves your machine.
+
+```bash
+# one-time: build it (needs Rust, cmake and a C++ compiler) and fetch the model (~140 MB)
+cargo install --path voice
+mkdir -p ~/.local/share/voxcad/whisper && curl -L -o ~/.local/share/voxcad/whisper/ggml-base.en.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+
+voxcad-voice            # starts Claude Code with push-to-talk
+```
+
+Press **Ctrl+Space** (or **F8**) and speak, then press it again. Your words appear in
+the prompt; check them and press Enter (or pass `--send` to send automatically).
+The window title shows when it is listening and transcribing. A short command
+transcribes in under a second on a laptop CPU.
+
+It runs the app inside its own terminal session and types into that, which is why
+it works on Wayland, where programs cannot type into other windows. Audio is
+captured with `pw-record` (PipeWire), with `arecord` as a fallback, so there is no
+audio library to install.
+
 ## Safety
 
 Model scripts are Python, and they run on your machine with your permissions. Each
@@ -81,6 +106,7 @@ or agents you don't trust, as you would any code.
 .venv/bin/pip install -e ".[dev]"
 .venv/bin/pytest                      # unit + end-to-end build tests
 .venv/bin/python examples/smoke_test.py   # drives the real MCP server over stdio
+cd voice && cargo test                    # voice input
 ```
 
 ## Why this exists

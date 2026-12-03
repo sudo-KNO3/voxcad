@@ -24,3 +24,17 @@ jobs:
         run: pytest -q
       - name: MCP smoke test
         run: python examples/smoke_test.py "$RUNNER_TEMP"
+
+  voice:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: voice
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: voice
+      - name: Build and test
+        run: cargo test --release
