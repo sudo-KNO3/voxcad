@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "voxcad"
+version = "0.1.0"
+description = "CAD you talk to: an MCP server that lets AI agents build, check and export real 3D solid models."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+keywords = ["cad", "mcp", "ai", "build123d", "opencascade", "3d"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Intended Audience :: Manufacturing",
+  "Topic :: Scientific/Engineering",
+  "Programming Language :: Python :: 3",
+]
+dependencies = [
+  "build123d>=0.13",
+  "mcp>=2.3,<3",
+  "numpy",
+  "matplotlib",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+voxcad = "voxcad.server:main"
+
+[project.urls]
+Homepage = "https://github.com/sudo-KNO3/voxcad"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/voxcad"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

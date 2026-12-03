@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>voxcad viewer</title>
+<style>
+  :root { --bg: #14171c; --panel: rgba(20, 24, 30, 0.85); --ink: #e8ecf1; --muted: #8b95a3; --accent: #6ea8fe; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  #view { position: fixed; inset: 0; }
+  .hud { position: fixed; left: 16px; top: 16px; padding: 12px 14px; border-radius: 10px;
+    background: var(--panel); backdrop-filter: blur(6px); max-width: calc(100vw - 64px); }
+  .hud h1 { margin: 0 0 6px; font-size: 15px; letter-spacing: 0.02em; }
+  .hud h1 span { color: var(--accent); }
+  .row { color: var(--muted); }
+  .row b { color: var(--ink); font-weight: 600; }
+  select { margin-top: 8px; background: #1f242c; color: var(--ink); border: 1px solid #333b47;
+    border-radius: 6px; padding: 4px 6px; font: inherit; max-width: 100%; }
+  #empty { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted);
+    text-align: center; padding: 16px; }
+  #flash { position: fixed; right: 16px; top: 16px; padding: 6px 10px; border-radius: 8px;
+    background: var(--accent); color: #0b1220; font-weight: 600; opacity: 0; transition: opacity .4s; }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div id="empty">Waiting for a model…<br>Ask your agent to build something.</div>
+<div class="hud" id="hud" hidden>
+  <h1>vox<span>cad</span> · <span id="name"></span></h1>
+  <div class="row">Size <b id="size"></b> mm</div>
+  <div class="row">Version <b id="version"></b></div>
+  <select id="pick" aria-label="Model"><option value="">Follow latest</option></select>
+</div>
+<div id="flash">Updated</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+const el = document.getElementById("view");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+el.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x14171c);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.001, 1e6);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+scene.add(sun);
+
+const material = new THREE.MeshStandardMaterial({ color: 0x8fb4e8, metalness: 0.15, roughness: 0.55 });
+const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x0b1220, transparent: true, opacity: 0.55 });
+let current = null, grid = null, shownKey = null, framedName = null;
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize); resize();
+
+function frame(object) {
+  const box = new THREE.Box3().setFromObject(object);
+  const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+  const radius = Math.max(size.length() / 2, 1e-6);
+  const dir = new THREE.Vector3(1, 0.8, 1.2).normalize();
+  camera.position.copy(center).addScaledVector(dir, radius * 2.8);
+  camera.near = radius / 100; camera.far = radius * 100; camera.updateProjectionMatrix();
+  controls.target.copy(center); controls.update();
+  sun.position.copy(center).addScaledVector(new THREE.Vector3(1, 2, 1.5), radius * 4);
+  if (grid) scene.remove(grid);
+  grid = new THREE.GridHelper(radius * 6, 24, 0x3a4352, 0x252b35);
+  grid.position.set(center.x, box.min.y, center.z);
+  scene.add(grid);
+}
+
+const loader = new GLTFLoader();
+function show(m) {
+  loader.load(m.glb, (gltf) => {
+    const root = gltf.scene;
+    root.traverse((o) => {
+      if (o.isMesh) {
+        o.material = material;
+        o.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, 25), edgeMaterial));
+      }
+    });
+    if (current) scene.remove(current);
+    current = root; scene.add(root);
+    if (framedName !== m.name) { frame(root); framedName = m.name; }  // keep the camera on edits
+    document.getElementById("empty").hidden = true;
+    document.getElementById("hud").hidden = false;
+    document.getElementById("name").textContent = m.name;
+    document.getElementById("version").textContent = m.version;
+    document.getElementById("size").textContent = m.size.map((v) => +v.toFixed(2)).join(" × ");
+    const f = document.getElementById("flash");
+    f.style.opacity = 1; setTimeout(() => (f.style.opacity = 0), 900);
+  });
+}
+
+const pick = document.getElementById("pick");
+async function poll() {
+  try {
+    const state = await (await fetch("/api/state")).json();
+    const names = state.models.map((m) => m.name);
+    const have = [...pick.options].slice(1).map((o) => o.value);
+    if (names.join() !== have.join()) {
+      const keep = pick.value;
+      pick.length = 1;
+      for (const n of names) pick.add(new Option(n, n));
+      pick.value = names.includes(keep) ? keep : "";
+    }
+    const want = pick.value || state.latest || names[names.length - 1];
+    const m = state.models.find((x) => x.name === want);
+    if (m && m.glb !== shownKey) { shownKey = m.glb; show(m); }
+  } catch (e) { /* server restarting; try again */ }
+  setTimeout(poll, 1000);
+}
+pick.addEventListener("change", () => { shownKey = null; });
+poll();
+
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+</script>
+</body>
+</html>
