@@ -28,7 +28,12 @@ it; it talks to a real CAD kernel.
 - **The agent verifies its own work.** Every build returns its size, volume, solid
   count and validity. `render_views` gives the agent a 4-view image to look at, so
   it can catch a misplaced hole or fillet before you do.
-- **A live 3D viewer** in your browser updates on every build.
+- **A live 3D viewer** in your browser updates on every build. It shows the overall
+  dimensions, labels every hole and boss (Ø) and fillet (R), lists the named
+  parameters, and has a click-two-points **Measure** tool (keys: `D` dimensions,
+  `M` measure, `Esc` clear).
+- **Holes, bosses and fillets are detected** from the real geometry, so the agent
+  is told "2 × Ø6.5 hole, 4 × R4 round" after every build, not just a bounding box.
 - **Every version is kept**, so `undo` always works, and a failed edit never
   breaks the last good model.
 

@@ -73,3 +73,30 @@ def test_render_and_mass(workspace):
 def test_bad_name_rejected():
     with pytest.raises(ValueError):
         models.model_dir("../escape")
+
+
+PLATE = """\
+length = 60
+holes_d = 6.5
+with BuildPart() as p:
+    Box(length, 40, 10)
+    with Locations((-20, 0), (20, 0)):
+        Hole(holes_d / 2)
+    fillet(p.edges().filter_by(Axis.Z), 4)
+    with Locations((0, 0, 5)):
+        Cylinder(5, 10, align=(Align.CENTER, Align.CENTER, Align.MIN))
+result = p.part
+"""
+
+
+def test_features_find_holes_bosses_and_rounds():
+    r = models.write_model("plate", PLATE)
+    feats = r.props["features"]
+    holes = sorted((f for f in feats if f["kind"] == "hole"), key=lambda f: f["center"][0])
+    assert [h["diameter"] for h in holes] == [6.5, 6.5]
+    assert [h["center"] for h in holes] == [[-20, 0, 0], [20, 0, 0]]
+    assert holes[0]["length"] == pytest.approx(10)
+    bosses = [f for f in feats if f["kind"] == "boss"]
+    assert len(bosses) == 1 and bosses[0]["diameter"] == 10
+    assert sorted(f["radius"] for f in feats if f["kind"] == "round") == [4, 4, 4, 4]
+    assert "2 × Ø6.5 hole" in r.summary() and "4 × R4 round" in r.summary()

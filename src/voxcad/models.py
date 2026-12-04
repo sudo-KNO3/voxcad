@@ -59,6 +59,10 @@ class BuildResult:
             f"Volume: {p['volume_mm3']:g} mm³ · Surface area: {p['surface_area_mm2']:g} mm²",
             f"Solids: {p['solids']} · Faces: {p['faces']} · Valid: {p['valid']}",
         ]
+        if p.get("features"):
+            from .runner import feature_summary
+
+            lines.append("Features: " + feature_summary(p["features"]))
         if p["solids"] != 1:
             lines.append(
                 "Note: the result is not a single solid. If it should be one part, "

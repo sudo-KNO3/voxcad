@@ -5,32 +5,66 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>voxcad viewer</title>
 <style>
-  :root { --bg: #14171c; --panel: rgba(20, 24, 30, 0.85); --ink: #e8ecf1; --muted: #8b95a3; --accent: #6ea8fe; }
+  :root { --bg: #14171c; --panel: rgba(20, 24, 30, 0.88); --ink: #e8ecf1; --muted: #8b95a3;
+    --accent: #6ea8fe; --dim: #ffc857; --feat: #7ee0b5; --meas: #ff7aa8; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
     font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+  [hidden] { display: none !important; }
   #view { position: fixed; inset: 0; }
-  .hud { position: fixed; left: 16px; top: 16px; padding: 12px 14px; border-radius: 10px;
-    background: var(--panel); backdrop-filter: blur(6px); max-width: calc(100vw - 64px); }
+  #labels { position: fixed; inset: 0; pointer-events: none; }
+  .panel { position: fixed; padding: 12px 14px; border-radius: 10px; background: var(--panel);
+    backdrop-filter: blur(6px); }
+  .hud { left: 16px; top: 16px; max-width: min(320px, calc(100vw - 64px));
+    max-height: calc(100vh - 120px); overflow: auto; }
   .hud h1 { margin: 0 0 6px; font-size: 15px; letter-spacing: 0.02em; }
   .hud h1 span { color: var(--accent); }
+  .hud h2 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); font-weight: 600; }
   .row { color: var(--muted); }
   .row b { color: var(--ink); font-weight: 600; }
+  table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td { padding: 1px 0; color: var(--ink); }
+  td:first-child { color: var(--muted); padding-right: 12px; font-family: ui-monospace, monospace; font-size: 13px; }
+  td:last-child { text-align: right; }
+  #feats { color: var(--feat); }
   select { margin-top: 8px; background: #1f242c; color: var(--ink); border: 1px solid #333b47;
     border-radius: 6px; padding: 4px 6px; font: inherit; max-width: 100%; }
+  .tools { left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 8px;
+    padding: 8px; align-items: center; max-width: calc(100vw - 48px); flex-wrap: wrap; justify-content: center; }
+  .tools button { background: #1f242c; color: var(--ink); border: 1px solid #333b47; border-radius: 7px;
+    padding: 6px 12px; font: inherit; cursor: pointer; }
+  .tools button[aria-pressed="true"] { background: var(--accent); color: #0b1220; border-color: var(--accent); font-weight: 600; }
+  .tools kbd { font: 11px ui-monospace, monospace; opacity: .7; margin-left: 4px; }
+  #readout { color: var(--meas); font-variant-numeric: tabular-nums; padding: 0 6px; }
   #empty { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted);
     text-align: center; padding: 16px; }
   #flash { position: fixed; right: 16px; top: 16px; padding: 6px 10px; border-radius: 8px;
     background: var(--accent); color: #0b1220; font-weight: 600; opacity: 0; transition: opacity .4s; }
+  .lbl { font: 600 12px/1 system-ui, sans-serif; padding: 3px 6px; border-radius: 5px; white-space: nowrap;
+    font-variant-numeric: tabular-nums; background: rgba(12, 14, 18, 0.82); }
+  .lbl.dim { color: var(--dim); border: 1px solid rgba(255, 200, 87, .5); font-size: 13px; }
+  .lbl.feat { color: var(--feat); border: 1px solid rgba(126, 224, 181, .45); }
+  .lbl.meas { color: #0b1220; background: var(--meas); font-size: 13px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--meas); border: 2px solid #fff; }
+  body.measuring #view { cursor: crosshair; }
 </style>
 </head>
 <body>
 <div id="view"></div>
+<div id="labels"></div>
 <div id="empty">Waiting for a model…<br>Ask your agent to build something.</div>
-<div class="hud" id="hud" hidden>
+<div class="panel hud" id="hud" hidden>
   <h1>vox<span>cad</span> · <span id="name"></span></h1>
   <div class="row">Size <b id="size"></b> mm</div>
   <div class="row">Version <b id="version"></b></div>
+  <div id="featbox" hidden><h2>Features</h2><div id="feats"></div></div>
+  <div id="parambox" hidden><h2>Parameters</h2><table id="params"></table></div>
   <select id="pick" aria-label="Model"><option value="">Follow latest</option></select>
+</div>
+<div class="panel tools" id="tools" hidden>
+  <button id="bDims" aria-pressed="true">Dimensions<kbd>D</kbd></button>
+  <button id="bMeas" aria-pressed="false">Measure<kbd>M</kbd></button>
+  <span id="readout"></span>
 </div>
 <div id="flash">Updated</div>
 
@@ -44,11 +78,16 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { CSS2DRenderer, CSS2DObject } from "three/addons/renderers/CSS2DRenderer.js";
 
-const el = document.getElementById("view");
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const $ = (id) => document.getElementById(id);
+const el = $("view");
+// ?shot keeps the drawn frame readable, for headless screenshots in tests.
+const renderer = new THREE.WebGLRenderer({ antialias: true,
+  preserveDrawingBuffer: new URLSearchParams(location.search).has("shot") });
 renderer.setPixelRatio(window.devicePixelRatio);
 el.appendChild(renderer.domElement);
+const labelRenderer = new CSS2DRenderer({ element: $("labels") });
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x14171c);
@@ -59,13 +98,27 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.6));
 const sun = new THREE.DirectionalLight(0xffffff, 1.8);
 scene.add(sun);
 
-const material = new THREE.MeshStandardMaterial({ color: 0x8fb4e8, metalness: 0.15, roughness: 0.55 });
+// The GLB is in metres, Y up; voxcad models are millimetres, Z up. This group
+// applies the same conversion, so annotations are placed in model millimetres.
+const cad = new THREE.Group();
+cad.rotation.x = -Math.PI / 2;
+cad.scale.setScalar(0.001);
+scene.add(cad);
+const dimLayer = new THREE.Group(), measLayer = new THREE.Group();
+cad.add(dimLayer, measLayer);
+
+const material = new THREE.MeshStandardMaterial({ color: 0x8fb4e8, metalness: 0.15, roughness: 0.55,
+  polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x0b1220, transparent: true, opacity: 0.55 });
-let current = null, grid = null, shownKey = null, framedName = null;
+// Dimension and measure lines draw on top; feature rings hide behind the part like real edges.
+const lineMat = (c, onTop = true) => new THREE.LineBasicMaterial({ color: c, depthTest: !onTop, transparent: true });
+const DIM = lineMat(0xffc857), FEAT = lineMat(0x7ee0b5, false), MEAS = lineMat(0xff7aa8);
+let current = null, grid = null, shownKey = null, framedName = null, model = null;
 
 function resize() {
   const w = window.innerWidth, h = window.innerHeight;
-  renderer.setSize(w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
+  renderer.setSize(w, h); labelRenderer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 window.addEventListener("resize", resize); resize();
 
@@ -74,7 +127,7 @@ function frame(object) {
   const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
   const radius = Math.max(size.length() / 2, 1e-6);
   const dir = new THREE.Vector3(1, 0.8, 1.2).normalize();
-  camera.position.copy(center).addScaledVector(dir, radius * 2.8);
+  camera.position.copy(center).addScaledVector(dir, radius * 3.1);
   camera.near = radius / 100; camera.far = radius * 100; camera.updateProjectionMatrix();
   controls.target.copy(center); controls.update();
   sun.position.copy(center).addScaledVector(new THREE.Vector3(1, 2, 1.5), radius * 4);
@@ -82,6 +135,125 @@ function frame(object) {
   grid = new THREE.GridHelper(radius * 6, 24, 0x3a4352, 0x252b35);
   grid.position.set(center.x, box.min.y, center.z);
   scene.add(grid);
+}
+
+// ---------- annotation helpers (all coordinates in model mm) ----------
+const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+const fmt = (v) => (+v).toLocaleString(undefined, { maximumFractionDigits: 2 });
+
+function clear(group) {
+  for (const o of [...group.children]) {
+    o.traverse((c) => { if (c.isCSS2DObject) c.element.remove(); c.geometry?.dispose?.(); });
+    group.remove(o);
+  }
+}
+function line(group, pts, mat) {
+  const g = new THREE.BufferGeometry().setFromPoints(pts);
+  const l = new THREE.Line(g, mat); l.renderOrder = 10; group.add(l); return l;
+}
+function label(group, at, text, cls) {
+  const div = document.createElement("div");
+  div.className = "lbl " + cls; div.textContent = text;
+  const o = new CSS2DObject(div); o.position.copy(at); group.add(o); return o;
+}
+// A dimension: extension lines from the part (a0, b0) out to the dimension line (a, b),
+// arrowheads at both ends, and the value in the middle.
+function dimension(group, a0, b0, a, b, text, arrow) {
+  const ext = a.clone().sub(a0), gap = ext.length() * 0.12, over = arrow * 0.6;
+  if (ext.length() > 0) {
+    const e = ext.clone().normalize();
+    line(group, [a0.clone().addScaledVector(e, gap), a.clone().addScaledVector(e, over)], DIM);
+    line(group, [b0.clone().addScaledVector(e, gap), b.clone().addScaledVector(e, over)], DIM);
+  }
+  line(group, [a, b], DIM);
+  const along = b.clone().sub(a).normalize();
+  const side = ext.length() > 0 ? ext.clone().normalize() : new THREE.Vector3(0, 0, 1);
+  for (const [p, s] of [[a, 1], [b, -1]]) {   // open arrowheads
+    const back = p.clone().addScaledVector(along, s * arrow);
+    line(group, [back.clone().addScaledVector(side, arrow * 0.35), p,
+                 back.clone().addScaledVector(side, -arrow * 0.35)], DIM);
+  }
+  label(group, a.clone().add(b).multiplyScalar(0.5), text, "dim");
+}
+function circle(group, center, axis, r, mat) {
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis.clone().normalize());
+  const pts = [];
+  for (let i = 0; i <= 64; i++) {
+    const t = (i / 64) * Math.PI * 2;
+    pts.push(new THREE.Vector3(Math.cos(t) * r, Math.sin(t) * r, 0).applyQuaternion(q).add(center));
+  }
+  line(group, pts, mat);
+}
+
+function drawDimensions(p) {
+  clear(dimLayer);
+  if (!p) return;
+  const lo = V(p.bbox_min), hi = V(p.bbox_max), s = hi.clone().sub(lo);
+  const big = Math.max(s.x, s.y, s.z, 1e-6), off = big * 0.14, arrow = big * 0.035;
+  const eps = big * 0.003;
+  const L = (x, y, z) => new THREE.Vector3(x, y, z);
+  // Width (X) along the front bottom edge, depth (Y) along the right, height (Z) at the front left.
+  if (s.x > 0) dimension(dimLayer, L(lo.x, lo.y, lo.z), L(hi.x, lo.y, lo.z),
+    L(lo.x, lo.y - off, lo.z), L(hi.x, lo.y - off, lo.z), `${fmt(s.x)} mm`, arrow);
+  if (s.y > 0) dimension(dimLayer, L(hi.x, lo.y, lo.z), L(hi.x, hi.y, lo.z),
+    L(hi.x + off, lo.y, lo.z), L(hi.x + off, hi.y, lo.z), `${fmt(s.y)} mm`, arrow);
+  if (s.z > 0) dimension(dimLayer, L(lo.x, lo.y, lo.z), L(lo.x, lo.y, hi.z),
+    L(lo.x - off, lo.y, lo.z), L(lo.x - off, lo.y, hi.z), `${fmt(s.z)} mm`, arrow);
+
+  // Round features. Repeated radii get one label ("R4 ×4") to keep the view readable.
+  const feats = p.features || [], seenR = new Map(), seenD = new Map();
+  for (const f of feats) {
+    if (f.kind === "hole" || f.kind === "boss") seenD.set(f.diameter, (seenD.get(f.diameter) || 0) + 1);
+    if (f.radius !== undefined) seenR.set(f.radius, (seenR.get(f.radius) || 0) + 1);
+  }
+  const labelledR = new Set(), labelledD = new Set();
+  for (const f of feats) {
+    if (f.kind === "hole" || f.kind === "boss") {
+      const c = V(f.center), ax = V(f.axis), half = (f.length || 0) / 2;
+      // Rings sit just outside each end face, so they don't flicker against the part's own edges.
+      for (const sgn of [-1, 1])
+        circle(dimLayer, c.clone().addScaledVector(ax, sgn * (half + eps)), ax, f.diameter / 2 + eps, FEAT);
+      const n = seenD.get(f.diameter);
+      if (n > 8 && labelledD.has(f.diameter)) continue;   // big patterns: label once
+      labelledD.add(f.diameter);
+      const tag = n > 8 ? ` ×${n}` : "";
+      label(dimLayer, c.clone().addScaledVector(ax, half), `Ø${fmt(f.diameter)}${tag}`, "feat");
+    } else if (f.kind === "sphere") {
+      label(dimLayer, V(f.center), `SØ${fmt(f.diameter)}`, "feat");
+    } else if (f.radius !== undefined && !labelledR.has(f.radius)) {
+      labelledR.add(f.radius);
+      const n = seenR.get(f.radius);
+      label(dimLayer, V(f.at), `R${fmt(f.radius)}${n > 1 ? ` ×${n}` : ""}`, "feat");
+    }
+  }
+}
+
+function featureText(feats) {
+  const counts = new Map();
+  for (const f of feats || []) {
+    const t = f.diameter !== undefined
+      ? `${f.kind === "sphere" ? "SØ" : "Ø"}${fmt(f.diameter)} ${f.kind}`
+      : `R${fmt(f.radius)} ${f.kind}`;
+    counts.set(t, (counts.get(t) || 0) + 1);
+  }
+  return [...counts].map(([t, n]) => `${n} × ${t}`);
+}
+
+function updateHud(m) {
+  $("name").textContent = m.name;
+  $("version").textContent = m.version;
+  $("size").textContent = m.size.map((v) => fmt(v)).join(" × ");
+  const ft = featureText(m.props?.features);
+  $("featbox").hidden = !ft.length;
+  $("feats").innerHTML = "";
+  for (const t of ft) { const d = document.createElement("div"); d.textContent = t; $("feats").append(d); }
+  const params = Object.entries(m.params || {});
+  $("parambox").hidden = !params.length;
+  $("params").innerHTML = "";
+  for (const [k, v] of params) {
+    const tr = $("params").insertRow();
+    tr.insertCell().textContent = k; tr.insertCell().textContent = fmt(v);
+  }
 }
 
 const loader = new GLTFLoader();
@@ -96,18 +268,84 @@ function show(m) {
     });
     if (current) scene.remove(current);
     current = root; scene.add(root);
-    if (framedName !== m.name) { frame(root); framedName = m.name; }  // keep the camera on edits
-    document.getElementById("empty").hidden = true;
-    document.getElementById("hud").hidden = false;
-    document.getElementById("name").textContent = m.name;
-    document.getElementById("version").textContent = m.version;
-    document.getElementById("size").textContent = m.size.map((v) => +v.toFixed(2)).join(" × ");
-    const f = document.getElementById("flash");
+    if (framedName !== m.name) { frame(root); framedName = m.name; clearMeasure(); }  // keep the camera on edits
+    model = m;
+    drawDimensions(m.props);
+    $("empty").hidden = true;
+    $("hud").hidden = false; $("tools").hidden = false;
+    updateHud(m);
+    const f = $("flash");
     f.style.opacity = 1; setTimeout(() => (f.style.opacity = 0), 900);
   });
 }
 
-const pick = document.getElementById("pick");
+// ---------- measure tool: click two points on the part ----------
+let measuring = false, picks = [];
+const ray = new THREE.Raycaster();
+function setMeasuring(on) {
+  measuring = on; $("bMeas").setAttribute("aria-pressed", on);
+  document.body.classList.toggle("measuring", on);
+  $("readout").textContent = on ? "Click two points on the part (snaps to corners)" : "";
+  if (!on) clearMeasure();
+}
+function clearMeasure() { picks = []; clear(measLayer); if (measuring) $("readout").textContent = "Click two points on the part (snaps to corners)"; }
+
+function pickPoint(ev) {
+  if (!current) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObject(current, true).find((h) => h.object.isMesh);
+  if (!hit) return null;
+  let point = hit.point.clone();
+  // Snap to the nearest corner of the hit triangle if it is within 14 px on screen.
+  const pos = hit.object.geometry.attributes.position, best = { d: 14, p: null };
+  for (const i of [hit.face.a, hit.face.b, hit.face.c]) {
+    const w = new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(hit.object.matrixWorld);
+    const s = w.clone().project(camera);
+    const d = Math.hypot((s.x - ndc.x) * r.width / 2, (s.y - ndc.y) * r.height / 2);
+    if (d < best.d) { best.d = d; best.p = w; }
+  }
+  if (best.p) point = best.p;
+  return cad.worldToLocal(point);   // back to model mm
+}
+
+let down = null;
+renderer.domElement.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (!measuring || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;  // that was an orbit drag
+  const p = pickPoint(e);
+  if (!p) return;
+  if (picks.length === 2) clearMeasure();
+  picks.push(p);
+  const dot = document.createElement("div"); dot.className = "dot";
+  const o = new CSS2DObject(dot); o.position.copy(p); measLayer.add(o);
+  if (picks.length === 2) {
+    const [a, b] = picks, d = b.clone().sub(a);
+    line(measLayer, [a, b], MEAS);
+    label(measLayer, a.clone().add(b).multiplyScalar(0.5), `${fmt(d.length())} mm`, "meas");
+    $("readout").textContent =
+      `${fmt(d.length())} mm   ΔX ${fmt(Math.abs(d.x))} · ΔY ${fmt(Math.abs(d.y))} · ΔZ ${fmt(Math.abs(d.z))}`;
+  } else {
+    $("readout").textContent = `Point 1 at (${fmt(p.x)}, ${fmt(p.y)}, ${fmt(p.z)}). Click a second point.`;
+  }
+});
+
+function toggleDims() {
+  dimLayer.visible = !dimLayer.visible;
+  $("bDims").setAttribute("aria-pressed", dimLayer.visible);
+}
+$("bDims").addEventListener("click", toggleDims);
+$("bMeas").addEventListener("click", () => setMeasuring(!measuring));
+window.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "SELECT") return;
+  if (e.key === "d" || e.key === "D") toggleDims();
+  if (e.key === "m" || e.key === "M") setMeasuring(!measuring);
+  if (e.key === "Escape") measuring ? setMeasuring(false) : clearMeasure();
+});
+
+// ---------- follow the server ----------
+const pick = $("pick");
 async function poll() {
   try {
     const state = await (await fetch("/api/state")).json();
@@ -128,7 +366,9 @@ async function poll() {
 pick.addEventListener("change", () => { shownKey = null; });
 poll();
 
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+renderer.setAnimationLoop(() => {
+  controls.update(); renderer.render(scene, camera); labelRenderer.render(scene, camera);
+});
 </script>
 </body>
 </html>

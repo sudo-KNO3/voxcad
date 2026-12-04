@@ -9,6 +9,7 @@ from typing import Literal
 from mcp.server.mcpserver import Image, MCPServer
 
 from . import __version__, models, render, viewer
+from .runner import feature_summary
 from .params import get_params
 
 INSTRUCTIONS = """\
@@ -105,8 +106,22 @@ def render_views(name: str) -> list:
     d = models.model_dir(name)
     if not (d / "model.stl").exists():
         raise FileNotFoundError(f"{name!r} has not been built yet")
-    png = render.render(d / "model.stl", d / "views.png", title=name)
-    return [f"Views of '{name}' (Z is up).", Image(path=png)]
+    feats = models.props(name).get("features") or []
+    notes = feature_summary(feats)
+    png = render.render(d / "model.stl", d / "views.png", title=name, notes=notes)
+    text = f"Views of '{name}' (Z is up)."
+    if feats:
+        text += "\nFeatures (model mm): " + "; ".join(_feature_line(f) for f in feats[:40])
+    return [text, Image(path=png)]
+
+
+def _feature_line(f: dict) -> str:
+    if f["kind"] in ("hole", "boss"):
+        c = ", ".join(f"{v:g}" for v in f["center"])
+        return f"Ø{f['diameter']:g} {f['kind']} at ({c}), length {f['length']:g}"
+    if f["kind"] == "sphere":
+        return f"SØ{f['diameter']:g} sphere at ({', '.join(f'{v:g}' for v in f['center'])})"
+    return f"R{f['radius']:g} {f['kind']}"
 
 
 @mcp.tool(structured_output=False)

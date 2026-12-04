@@ -43,7 +43,7 @@ def read_stl(path: Path) -> np.ndarray:
     return np.frombuffer(data, dtype=record, count=count, offset=84)["v"].copy()
 
 
-def render(stl: Path, png: Path, title: str = "") -> Path:
+def render(stl: Path, png: Path, title: str = "", notes: str = "") -> Path:
     tris = read_stl(stl)
     if len(tris) == 0:
         raise ValueError("The model has no surface to render")
@@ -79,7 +79,9 @@ def render(stl: Path, png: Path, title: str = "") -> Path:
     fig.suptitle(
         f"{title}   bounding box {size[0]:g} × {size[1]:g} × {size[2]:g} mm".strip(), fontsize=12
     )
-    fig.tight_layout()
+    if notes:
+        fig.text(0.5, 0.005, notes, ha="center", va="bottom", fontsize=10, wrap=True)
+    fig.tight_layout(rect=(0, 0.03 if notes else 0, 1, 1))
     fig.savefig(png)
     plt.close(fig)
     return png

@@ -13,10 +13,16 @@ projects wherever possible.
 - `voxcad-voice` (Rust, whisper-rs): push-to-talk for Claude Code or any terminal app
 - Local transcription, works on Wayland, no audio library needed
 
+## ✅ Dimensions (v0.3)
+- Overall dimension lines, Ø/R labels and a parameters panel in the viewer
+- Click-two-points measure tool, snapping to corners
+- Hole, boss, fillet and sphere detection from the B-rep, reported to the agent
+
 ## Milestone 2: Stronger self-checking
 - Wall-thickness and minimum-feature checks (for 3D printing and machining)
 - Interference checks between parts
-- Dimension callouts drawn on the renders
+- Dimension lines drawn on the agent's renders too (today they get a feature list)
+- Hole-to-hole and hole-to-edge distances
 - A clicked face or edge in the viewer is passed to the agent ("put 4 holes *here*")
 
 ## Milestone 3: Benchmark

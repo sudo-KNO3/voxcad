@@ -1,7 +1,7 @@
 """Live 3D viewer: a tiny local web server the browser polls for new builds.
 
 GET /                    the viewer page (three.js)
-GET /api/state           {"models": [{name, version, size, glb}], "latest": name}
+GET /api/state           {"models": [{name, version, size, glb, props, params}], "latest": name}
 GET /models/<name>.glb   the model's last good build
 """
 
@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
 from . import models
+from . import params as P
 
 _server: ThreadingHTTPServer | None = None
 _latest: str | None = None
@@ -24,6 +25,17 @@ def mark_latest(name: str) -> None:
     global _latest
     with _lock:
         _latest = name
+
+
+def _detail(m: dict) -> dict:
+    """A model's entry for the viewer: its GLB URL, measurements and parameters."""
+    out = {**m, "glb": f"/models/{m['name']}.glb?v={m['version']}"}
+    try:
+        out["props"] = models.props(m["name"])
+        out["params"] = P.get_params(models.read_script(m["name"]))
+    except Exception:  # a model mid-write; the next poll will have it
+        out["props"], out["params"] = None, {}
+    return out
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -44,11 +56,8 @@ class _Handler(BaseHTTPRequestHandler):
             page = resources.files("voxcad").joinpath("static/index.html").read_bytes()
             return self._send(200, page, "text/html; charset=utf-8")
         if path == "/api/state":
-            items = [
-                {**m, "glb": f"/models/{m['name']}.glb?v={m['version']}"}
-                for m in models.list_models()
-                if (models.model_dir(m["name"]) / "model.glb").exists()
-            ]
+            items = [_detail(m) for m in models.list_models()
+                     if (models.model_dir(m["name"]) / "model.glb").exists()]
             with _lock:
                 latest = _latest
             body = json.dumps({"models": items, "latest": latest}).encode()
